@@ -65,8 +65,8 @@ class ComplicationDrawable extends WatchUi.Drawable {
             return;
         }
         var cx = (locX + width / 2).toNumber();
-        var iconY = (locY + 16).toNumber();
-        var textY = (locY + 48).toNumber();
+        var iconY = (locY + 18).toNumber();
+        var textY = (locY + 42).toNumber();
         if (_value.length() == 0) {
             iconY = (locY + height / 2).toNumber();   // icon only (weather): centre it
         }
@@ -94,7 +94,7 @@ class ComplicationDrawable extends WatchUi.Drawable {
             } else {
                 // No icon for this data type (e.g. date): just the value, centred, no label
                 if (_value.length() > 0) {
-                    dc.drawText(cx, (locY + height / 2).toNumber(), Graphics.FONT_TINY, _value,
+                    dc.drawText(cx, (locY + height / 2).toNumber(), Graphics.FONT_XTINY, _value,
                                 Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
                 }
                 return;
@@ -109,12 +109,12 @@ class ComplicationDrawable extends WatchUi.Drawable {
 
     // Battery outline, filled according to the charge
     private function drawBattery(dc as Dc, x as Number, y as Number) as Void {
-        dc.drawRoundedRectangle(x - 15, y - 9, 30, 18, 4);
-        dc.fillRectangle(x + 16, y - 3, 3, 6);
+        dc.drawRoundedRectangle(x - 12, y - 7, 24, 14, 3);
+        dc.fillRectangle(x + 13, y - 3, 3, 6);
         var p = (_number != null) ? _number : 0;
-        var fillW = (24 * p / 100).toNumber();
+        var fillW = (18 * p / 100).toNumber();
         if (fillW > 0) {
-            dc.fillRectangle(x - 12, y - 6, fillW, 12);
+            dc.fillRectangle(x - 9, y - 4, fillW, 8);
         }
     }
 

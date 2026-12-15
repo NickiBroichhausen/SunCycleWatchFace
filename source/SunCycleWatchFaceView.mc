@@ -42,6 +42,14 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
     private var _dusk2H   = null;   // nautical dusk
     private var _sunKey   = -1;     // month*100+day for which the values were computed
 
+    // --- hourly forecast (outer band): one entry per hour of the day, null = no data ---
+    private var _fcTemp = new [24];       // temperature in Celsius
+    private var _fcRain = new [24];       // precipitation chance in percent
+    private var _fcTomorrow = new [24];   // true if that hour is tomorrow's (shown dimmed)
+    private var _fcMin = -1;             // hour with the lowest forecast temperature
+    private var _fcMax = -1;             // hour with the highest forecast temperature
+    private var _fcKey  = -1;             // day, hour and minute of the last refresh
+
     // --- native watch face editor state ---
     private var _editMode as Boolean = false;          // launched by the on-device editor?
     private var _style as Number = Styles.NUMBERS;
@@ -412,6 +420,186 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         dc.fillCircle(x, y, 3);
     }
 
+    // Reads the hourly forecast (at most once per minute) into per-hour-of-day slots.
+    private function updateForecast() as Void {
+        var now = Time.now();
+        var today = Gregorian.info(now, Time.FORMAT_SHORT);
+        var key = (today.day * 100 + today.hour) * 100 + today.min;
+        if (key == _fcKey) {
+            return;
+        }
+        _fcKey = key;
+        for (var h = 0; h < 24; h++) {
+            _fcTemp[h] = null;
+            _fcRain[h] = 0;
+            _fcTomorrow[h] = false;
+        }
+        _fcMin = -1;
+        _fcMax = -1;
+        var lo = 999.0;
+        var hi = -999.0;
+
+        var list = Weather.getHourlyForecast();
+        if (list == null) {
+            return;
+        }
+        for (var i = 0; i < list.size(); i++) {
+            var f = list[i];
+            var t = f.forecastTime;
+            var temp = f.temperature;
+            if (t == null || temp == null) {
+                continue;
+            }
+            var info = Gregorian.info(t, Time.FORMAT_SHORT);   // local time
+            var h = info.hour;
+            if (_fcTemp[h] != null) {
+                continue;   // first occurrence of this hour wins
+            }
+            _fcTemp[h] = temp.toFloat();
+            var pc = f.precipitationChance;
+            _fcRain[h] = (pc == null) ? 0 : pc;
+            _fcTomorrow[h] = (info.day != today.day);
+            if (temp < lo) { lo = temp; _fcMin = h; }
+            if (temp > hi) { hi = temp; _fcMax = h; }
+        }
+    }
+
+    // Temperature (Celsius) -> colour: violet/blue (cold) ... green ... yellow ... orange/red (hot)
+    private function tempColor(t as Numeric) as Number {
+        // ice white, violet, deep blue, blue, light blue, teal, green, lime, yellow, orange, red, magenta, white
+        var stops = [ -10.0, -5.0, -1.0, 3.0, 7.0, 11.0, 15.0, 19.0, 23.0, 27.0, 31.0, 35.0, 40.0 ];
+        var cols  = [ 0xF0F8FF, 0x6A4CFF, 0x2A3FD0, 0x2D8CFF, 0x5CC8FF, 0x3FD0B0, 0x5ADB5A,
+                      0xB5E04A, 0xFFC21A, 0xFF8A1A, 0xFF3B30, 0xFF3FB4, 0xFFFFFF ];
+        if (t <= stops[0]) {
+            return cols[0];
+        }
+        for (var i = 1; i < stops.size(); i++) {
+            if (t <= stops[i]) {
+                var f = (t - stops[i - 1]) / (stops[i] - stops[i - 1]);
+                var c1 = cols[i - 1];
+                var c2 = cols[i];
+                var r = (((c1 >> 16) & 0xFF) + (((c2 >> 16) & 0xFF) - ((c1 >> 16) & 0xFF)) * f).toNumber();
+                var g = (((c1 >> 8) & 0xFF) + (((c2 >> 8) & 0xFF) - ((c1 >> 8) & 0xFF)) * f).toNumber();
+                var b = ((c1 & 0xFF) + ((c2 & 0xFF) - (c1 & 0xFF)) * f).toNumber();
+                return (r << 16) | (g << 8) | b;
+            }
+        }
+        return cols[cols.size() - 1];
+    }
+
+    private function dimColor(c as Number) as Number {
+        return c;
+        // var r = (((c >> 16) & 0xFF) * 0.45).toNumber();
+        // var g = (((c >> 8) & 0xFF) * 0.45).toNumber();
+        // var b = ((c & 0xFF) * 0.45).toNumber();
+        // return (r << 16) | (g << 8) | b;
+    }
+
+    // Thin band outside the sun ring: temperature colour per hour (tomorrow's hours dimmed),
+    // raindrops mark hours with a high chance of rain.
+    private function drawForecast(dc as Dc, cx as Number, cy as Number, R as Number) as Void {
+        var rb = R + 17;
+        dc.setPenWidth(6);
+        for (var h = 0; h < 24; h++) {
+            var t = _fcTemp[h];
+            if (t == null) {
+                continue;
+            }
+            var col = tempColor(t);
+            // Extremes (nearly white): thin violet edge for cold, pink edge for hot
+            var edge = -1;
+            if (t <= -9.0) {
+                edge = 0x6A4CFF;
+            } else if (t >= 38.0) {
+                edge = 0xFF3FB4;
+            }
+            if (_fcTomorrow[h]) {
+                col = dimColor(col);
+                if (edge >= 0) {
+                    edge = dimColor(edge);
+                }
+            }
+            if (edge >= 0) {
+                dc.setColor(edge, Graphics.COLOR_TRANSPARENT);
+                dc.drawArc(cx, cy, rb, Graphics.ARC_CLOCKWISE, arcDeg(h), arcDeg(h + 1));
+                dc.setPenWidth(3);
+            }
+            dc.setColor(col, Graphics.COLOR_TRANSPARENT);
+            dc.drawArc(cx, cy, rb, Graphics.ARC_CLOCKWISE, arcDeg(h), arcDeg(h + 1));
+            dc.setPenWidth(6);
+        }
+        // Rain: a blue drop with a black outline for hours with >= 50% chance of rain
+        // (bigger drop = very likely, >= 80%)
+        for (var h = 0; h < 24; h++) {
+            var rain = _fcRain[h];
+            if (_fcTemp[h] == null || rain < 50) {
+                continue;
+            }
+            var fill = _fcTomorrow[h] ? dimColor(0x40B8FF) : 0x40B8FF;
+            drawDrop(dc, cx, cy, rb - 1, clockDeg(h + 0.5), (rain >= 80) ? 4.5 : 3.2, fill);
+        }
+    }
+
+    // Coldest and warmest hour of the forecast as a small number just inside the ring.
+    // Left out when it would sit on top of the 0/6/12/18 numbers.
+    private function drawTempLabels(dc as Dc, cx as Number, cy as Number, R as Number) as Void {
+        if (_fcMin < 0 || _fcMax < 0 || _fcMin == _fcMax) {
+            return;
+        }
+        drawTempLabel(dc, cx, cy, R, _fcMin);
+        drawTempLabel(dc, cx, cy, R, _fcMax);
+    }
+
+    private function drawTempLabel(dc as Dc, cx as Number, cy as Number, R as Number, h as Number) as Void {
+        if (_style != Styles.PLAIN) {
+            var m = h % 6;
+            if (m == 0 || m == 1 || m == 5) {
+                return;   // too close to one of the hour numbers
+            }
+        }
+        var txt = Math.round(_fcTemp[h]).toNumber().toString() + "°";
+        var deg = clockDeg(h + 0.5);
+        var sx = Math.sin(deg * Math.PI / 180.0);
+        var cs = Math.cos(deg * Math.PI / 180.0);
+        var d = dc.getTextDimensions(txt, Graphics.FONT_XTINY);
+        var half = ((sx < 0) ? -sx : sx) * d[0] / 2.0 + ((cs < 0) ? -cs : cs) * d[1] / 2.0;
+        var p = pointAt(cx, cy, R - 10 - half, deg);
+
+        // warmest = red, coldest = blue (dimmed if the hour is tomorrow's)
+        var col = (h == _fcMax) ? 0xFF5A4A : 0x4DA6FF;
+        if (_fcTomorrow[h]) {
+            col = dimColor(col);
+        }
+
+        // short line from the temperature band, across the ring, to the number
+        var l1 = pointAt(cx, cy, R + 14, deg);
+        var l2 = pointAt(cx, cy, R - 8, deg);
+        dc.setPenWidth(4);
+        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(l1[0], l1[1], l2[0], l2[1]);
+        dc.setPenWidth(2);
+        dc.setColor(col, Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(l1[0], l1[1], l2[0], l2[1]);
+
+        dc.drawText(p[0], p[1], Graphics.FONT_XTINY, txt,
+                    Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    // Raindrop (circle + pointed tip, always pointing up on the screen) with a black outline.
+    private function drawDrop(dc as Dc, cx as Number, cy as Number, rad as Numeric, deg as Numeric,
+                              r as Numeric, fill as Number) as Void {
+        var c = pointAt(cx, cy, rad, deg);
+        for (var pass = 0; pass < 2; pass++) {
+            var rr = (pass == 0) ? r + 2.2 : r;
+            dc.setColor((pass == 0) ? Graphics.COLOR_BLACK : fill, Graphics.COLOR_TRANSPARENT);
+            var tip = [ c[0], c[1] - rr * 1.9 ];
+            var b1 = [ c[0] + rr * 0.9, c[1] - rr * 0.4 ];
+            var b2 = [ c[0] - rr * 0.9, c[1] - rr * 0.4 ];
+            dc.fillCircle(c[0], c[1], rr);
+            dc.fillPolygon([ tip, b1, b2 ]);
+        }
+    }
+
     // Draw both complications; the one being edited is hidden so the editor can pulse it.
     private function drawComplications(dc as Dc) as Void {
         var top = _topDrawable as ComplicationDrawable;
@@ -457,6 +645,13 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         dc.setColor(COL_DAY, Graphics.COLOR_TRANSPARENT);
         dc.drawArc(cx, cy, R, Graphics.ARC_CLOCKWISE, arcDeg(_sunriseH), arcDeg(_sunsetH));
 
+        // Forecast band outside the ring (not in low-power mode)
+        if (!_lowPower) {
+            updateForecast();
+            drawForecast(dc, cx, cy, R);
+            drawTempLabels(dc, cx, cy, R);
+        }
+
         // Hour ticks, drawn on top of the ring, each with a thin dark outline.
         for (var i = 0; i < 24; i++) {
             var deg = clockDeg(i);
@@ -467,9 +662,9 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
                 dc.setColor(COL_TICK, Graphics.COLOR_TRANSPARENT);
                 dc.drawLine(p1[0], p1[1], p2[0], p2[1]);
             } else {
-                // dc.setPenWidth(4);
-                // dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
-                // dc.drawLine(p1[0], p1[1], p2[0], p2[1]);
+                dc.setPenWidth(4);
+                dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+                dc.drawLine(p1[0], p1[1], p2[0], p2[1]);
                 dc.setPenWidth(2);
                 dc.setColor(COL_TICK, Graphics.COLOR_TRANSPARENT);
                 dc.drawLine(p1[0], p1[1], p2[0], p2[1]);
