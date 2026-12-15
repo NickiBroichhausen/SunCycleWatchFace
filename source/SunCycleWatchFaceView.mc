@@ -1,4 +1,7 @@
+import Toybox.Application;
 import Toybox.Application.Storage;
+import Toybox.Application.WatchFaceConfig;
+import Toybox.Complications;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Math;
@@ -25,6 +28,11 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
     private const DEFAULT_LAT = 52.52;
     private const DEFAULT_LON = 13.405;
 
+    private const DEFAULT_ACCENT   = 0xFFC21A;
+    private const DEFAULT_DATA_COL  = 0xFFFFFF;
+    private const DEFAULT_TOP_TYPE    = Complications.COMPLICATION_TYPE_WEEKDAY_MONTHDAY;
+    private const DEFAULT_BOTTOM_TYPE = Complications.COMPLICATION_TYPE_BATTERY;
+
     private var _lowPower = false;
     private var _sunriseH = 6.0;    // local decimal hours
     private var _sunsetH  = 18.0;
@@ -34,8 +42,192 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
     private var _dusk2H   = null;   // nautical dusk
     private var _sunKey   = -1;     // month*100+day for which the values were computed
 
-    function initialize() {
+    // --- native watch face editor state ---
+    private var _editMode as Boolean = false;          // launched by the on-device editor?
+    private var _style as Number = Styles.NUMBERS;
+    private var _accentColor as Number = DEFAULT_ACCENT;
+    private var _complicationColor as Number = DEFAULT_DATA_COL;
+    private var _topId as Complications.Id = new Complications.Id(DEFAULT_TOP_TYPE);
+    private var _bottomId as Complications.Id = new Complications.Id(DEFAULT_BOTTOM_TYPE);
+    private var _selectedId as Complications.Id?;      // complication currently being edited
+    private var _editingComplication as Boolean = false;
+    private var _topDrawable as ComplicationDrawable?;
+    private var _bottomDrawable as ComplicationDrawable?;
+
+    function initialize(editMode as Boolean) {
         WatchFace.initialize();
+        _editMode = editMode;
+    }
+
+    // Create the two complication drawables and read the saved editor settings.
+    function onLayout(dc as Dc) as Void {
+        var cx = dc.getWidth() / 2;
+        var cy = dc.getHeight() / 2;
+        // two slots: "top" above the time, "bottom" below it
+        _topDrawable = new ComplicationDrawable({
+            :identifier => "TopComplication", :centerX => cx, :centerY => cy - 88,
+            :color => DEFAULT_DATA_COL });
+        _bottomDrawable = new ComplicationDrawable({
+            :identifier => "BottomComplication", :centerX => cx, :centerY => cy + 84,
+            :color => DEFAULT_DATA_COL });
+
+        var settings = WatchFaceConfig.getSettings(null);
+        // null only on watches that do not support the native editor
+        if (settings != null) {
+            updateConfiguration(settings, null);
+        } else {
+            updateComplicationText(_topDrawable, _topId);
+            updateComplicationText(_bottomDrawable, _bottomId);
+        }
+
+        // Live updates only on the real watch face; the editor just needs a snapshot.
+        if (!_editMode) {
+            Complications.subscribeToUpdates(_topId);
+            Complications.subscribeToUpdates(_bottomId);
+            Complications.registerComplicationChangeCallback(method(:onComplicationChange));
+        }
+    }
+
+    // Called by the delegate when the user changes something in the on-device editor.
+    function updateConfiguration(config as WatchFaceConfig.Settings, editedType as WatchFaceConfigType?) as Void {
+        var styleId = config.styleId;
+        _style = (styleId != null) ? styleId : Styles.NUMBERS;
+
+        var accent = config.accentColor;
+        if (accent != null && accent.color != null) {
+            _accentColor = accent.color as Number;
+        } else {
+            _accentColor = DEFAULT_ACCENT;
+        }
+
+        var dataColor = config.complicationColor;
+        if (dataColor != null && dataColor.color != null) {
+            _complicationColor = dataColor.color as Number;
+        } else {
+            _complicationColor = DEFAULT_DATA_COL;
+        }
+
+        var list = config.complicationSettings;
+        if (list != null) {
+            for (var i = 0; i < list.size(); i++) {
+                var c = list[i];
+                var slot = c.uniqueIdentifier;
+                var cid = c.complicationId;
+                if (slot == null) {
+                    continue;
+                }
+                if (slot == ComplicationLocation.TOP) {
+                    if (cid == null) { cid = new Complications.Id(DEFAULT_TOP_TYPE); }
+                    updateComplicationText(_topDrawable, cid);
+                    if (_topId.getType() != cid.getType()) { _topId = cid; }
+                } else if (slot == ComplicationLocation.BOTTOM) {
+                    if (cid == null) { cid = new Complications.Id(DEFAULT_BOTTOM_TYPE); }
+                    updateComplicationText(_bottomDrawable, cid);
+                    if (_bottomId.getType() != cid.getType()) { _bottomId = cid; }
+                }
+            }
+        }
+
+        _editingComplication = (editedType == WatchUi.WATCH_FACE_CONFIG_TYPE_COMPLICATION);
+        WatchUi.requestUpdate();
+    }
+
+    // Complication value changed on the watch (e.g. steps went up).
+    function onComplicationChange(id as Complications.Id) as Void {
+        if (id.equals(_topId)) {
+            updateComplicationText(_topDrawable, id);
+        } else if (id.equals(_bottomId)) {
+            updateComplicationText(_bottomDrawable, id);
+        }
+        WatchUi.requestUpdate();
+    }
+
+    function updateComplicationText(drawable as ComplicationDrawable?, id as Complications.Id) as Void {
+        if (drawable == null) {
+            return;
+        }
+        var c = Complications.getComplication(id);
+        var label = c.shortLabel;
+        if (label == null) { label = c.longLabel; }
+        if (label == null) { label = ""; }
+
+        var raw = c.value;
+        var type = id.getType();
+        var valueText = formatValue(type, raw);
+        var number = null;
+        if (type == Complications.COMPLICATION_TYPE_BATTERY && raw instanceof Number) {
+            number = raw;
+            valueText = raw.toString() + "%";
+        } else if (isWeatherType(type) && raw instanceof Number) {
+            number = raw;   // weather condition, picks the icon
+        }
+        drawable.setContent(type, label, valueText, number);
+    }
+
+    private function isWeatherType(type as Number) as Boolean {
+        return type == Complications.COMPLICATION_TYPE_CURRENT_WEATHER
+            || type == Complications.COMPLICATION_TYPE_FORECAST_WEATHER_1DAY
+            || type == Complications.COMPLICATION_TYPE_FORECAST_WEATHER_2DAY
+            || type == Complications.COMPLICATION_TYPE_FORECAST_WEATHER_3DAY;
+    }
+
+    // Value as short text shown under the icon.
+    private function formatValue(type as Number, value) as String {
+        if (value == null) {
+            return "--";
+        }
+        if (isWeatherType(type)) {
+            return "";   // the icon is the information
+        }
+        if (type == Complications.COMPLICATION_TYPE_SUNRISE || type == Complications.COMPLICATION_TYPE_SUNSET) {
+            var secs = value.toNumber();
+            return (secs / 3600).format("%02d") + ":" + ((secs % 3600) / 60).format("%02d");
+        }
+        if (type == Complications.COMPLICATION_TYPE_CURRENT_TEMPERATURE) {
+            return value.toNumber().toString() + "°";
+        }
+        if (type == Complications.COMPLICATION_TYPE_ALTITUDE) {
+            return value.toNumber().toString() + "m";
+        }
+        if (type == Complications.COMPLICATION_TYPE_PULSE_OX || type == Complications.COMPLICATION_TYPE_SOLAR_INPUT) {
+            return value.toNumber().toString() + "%";
+        }
+        if (value instanceof Float) {
+            return value.toNumber().toString();
+        }
+        return value.toString();
+    }
+
+    // Which complication (if any) is at this screen position? Used by the delegate for taps.
+    function getTappedComplication(x as Number, y as Number) as ComplicationLocation.Value? {
+        if (_topDrawable != null && (_topDrawable as ComplicationDrawable).containsPoint(x, y)) {
+            return ComplicationLocation.TOP;
+        }
+        if (_bottomDrawable != null && (_bottomDrawable as ComplicationDrawable).containsPoint(x, y)) {
+            return ComplicationLocation.BOTTOM;
+        }
+        return null;
+    }
+
+    // The system asks for the drawable of the complication the user selected in the editor.
+    function getComplication(complication as ComplicationRef) as ComplicationDrawableRef or Null {
+        var drawable = null;
+        _editingComplication = true;
+        if (complication.uniqueIdentifier == ComplicationLocation.TOP) {
+            drawable = _topDrawable;
+            _selectedId = _topId;
+        } else if (complication.uniqueIdentifier == ComplicationLocation.BOTTOM) {
+            drawable = _bottomDrawable;
+            _selectedId = _bottomId;
+        }
+        WatchUi.requestUpdate();
+        if (drawable == null) {
+            return null;
+        }
+        return new WatchUi.ComplicationDrawableRef({
+            :drawable => drawable,
+            :boundingBox => drawable.getBoundingBox()
+        });
     }
 
     function onEnterSleep() as Void {
@@ -103,22 +295,56 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         return Math.acos(cosH) * 180.0 / Math.PI;
     }
 
-    // How many hours before sunrise (or after sunset) the sun is at elevation 'elev'.
-    // Uses the NOAA solar declination formula; the sunrise/sunset themselves come from the
-    // Weather API and this delta is applied on top, so both stay consistent.
+    // Local time zone offset (incl. daylight saving) in minutes.
+    private function tzOffsetMinutes(now) {
+        var l = Gregorian.info(now, Time.FORMAT_SHORT);
+        var u = Gregorian.utcInfo(now, Time.FORMAT_SHORT);
+        var d = (l.hour * 60 + l.min) - (u.hour * 60 + u.min);
+        while (d > 720)  { d -= 1440; }
+        while (d < -720) { d += 1440; }
+        return d;
+    }
+
+    // Local decimal hours [rising, setting] when the sun is at elevation 'elev' (degrees),
+    // or null if that never happens on this day (polar day/night, no twilight, ...).
+    // NOAA solar position formulas, computed for local solar noon.
+    private function solarEvents(latDeg, lonDeg, n, elev, offMin) {
+        var g = 2.0 * Math.PI / 365.0 * (n - 1);
+        var eqt = 229.18 * (0.000075
+                          + 0.001868 * Math.cos(g)       - 0.032077 * Math.sin(g)
+                          - 0.014615 * Math.cos(2.0 * g) - 0.040849 * Math.sin(2.0 * g));
+        var decl = 0.006918
+                 - 0.399912 * Math.cos(g)       + 0.070257 * Math.sin(g)
+                 - 0.006758 * Math.cos(2.0 * g) + 0.000907 * Math.sin(2.0 * g)
+                 - 0.002697 * Math.cos(3.0 * g) + 0.00148  * Math.sin(3.0 * g);
+        var h = hourAngle(latDeg * Math.PI / 180.0, decl, elev);
+        if (h == null) {
+            return null;
+        }
+        var rise = (720.0 - 4.0 * (lonDeg + h) - eqt + offMin) / 60.0;
+        var set  = (720.0 - 4.0 * (lonDeg - h) - eqt + offMin) / 60.0;
+        while (rise < 0)   { rise += 24.0; }
+        while (rise >= 24) { rise -= 24.0; }
+        while (set < 0)    { set += 24.0; }
+        while (set >= 24)  { set -= 24.0; }
+        return [ rise, set ];
+    }
+
+    // Hours between sunrise/sunset (sun at -0.833 deg) and the moment the sun is at
+    // 'elev' degrees (e.g. -6 civil, -12 nautical). null if it never gets that low today.
     private function twilightDelta(latDeg, n, elev) {
         var g = 2.0 * Math.PI / 365.0 * (n - 1);
         var decl = 0.006918
                  - 0.399912 * Math.cos(g)       + 0.070257 * Math.sin(g)
                  - 0.006758 * Math.cos(2.0 * g) + 0.000907 * Math.sin(2.0 * g)
                  - 0.002697 * Math.cos(3.0 * g) + 0.00148  * Math.sin(3.0 * g);
-        var lat = latDeg * Math.PI / 180.0;
-        var hSun = hourAngle(lat, decl, -0.833);
-        var hTw  = hourAngle(lat, decl, elev);
-        if (hSun == null || hTw == null) {
+        var latRad = latDeg * Math.PI / 180.0;
+        var h0 = hourAngle(latRad, decl, -0.833);
+        var h1 = hourAngle(latRad, decl, elev);
+        if (h0 == null || h1 == null) {
             return null;
         }
-        return (hTw - hSun) / 15.0;   // 15 degrees of hour angle = 1 hour
+        return (h1 - h0) / 15.0;
     }
 
     // Last known position, remembered in storage; Berlin if we have nothing yet.
@@ -167,13 +393,21 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         _sunKey = key;
     }
 
-    // Small coloured dot + time text, left aligned.
-    private function drawEntry(dc, x, y, color, hour) {
-        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.fillCircle(x, y, 5);
-        dc.setColor(COL_TEXT, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(x + 12, y, Graphics.FONT_XTINY, fmtHours(hour),
-                    Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+    // Draw both complications; the one being edited is hidden so the editor can pulse it.
+    private function drawComplications(dc as Dc) as Void {
+        var top = _topDrawable as ComplicationDrawable;
+        var bottom = _bottomDrawable as ComplicationDrawable;
+        top.setColor(_complicationColor);
+        bottom.setColor(_complicationColor);
+
+        top.setVisible(!(_editingComplication && _selectedId != null && _selectedId.equals(_topId)));
+        bottom.setVisible(!(_editingComplication && _selectedId != null && _selectedId.equals(_bottomId)));
+        top.draw(dc);
+        bottom.draw(dc);
+
+        // Visible again, so the editor can ask for them
+        top.setVisible(true);
+        bottom.setVisible(true);
     }
 
     // ---------------------------------------------------------------- drawing
@@ -215,7 +449,7 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
             dc.drawLine(p1[0], p1[1], p2[0], p2[1]);
         }
         dc.setColor(COL_TEXT, Graphics.COLOR_TRANSPARENT);
-        var labels = [ 0, 6, 12, 18 ];
+        var labels = (_style == Styles.PLAIN) ? [] : [ 0, 6, 12, 18 ];
         for (var j = 0; j < labels.size(); j++) {
             var lp = pointAt(cx, cy, R - 50, clockDeg(labels[j]));
             dc.drawText(lp[0], lp[1], Graphics.FONT_XTINY, labels[j].toString(),
@@ -249,32 +483,18 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         dc.drawLine(h1[0], h1[1], h2[0], h2[1]);
         if (!_lowPower) {
             dc.fillCircle(h2[0], h2[1], 10);
-            dc.setColor(COL_DAY, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(_accentColor, Graphics.COLOR_TRANSPARENT);
             dc.fillCircle(h2[0], h2[1], 5);
         }
 
         // Digital time in the middle (24h) + date
         var timeStr = clock.hour.format("%02d") + ":" + clock.min.format("%02d");
         dc.setColor(COL_TEXT, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, cy - 20, _lowPower ? Graphics.FONT_MEDIUM : Graphics.FONT_NUMBER_MEDIUM, timeStr,
+        dc.drawText(cx, cy + 8, _lowPower ? Graphics.FONT_MEDIUM : Graphics.FONT_NUMBER_MILD, timeStr,
                     Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
 
         if (!_lowPower) {
-            var d = Gregorian.info(Time.now(), Time.FORMAT_MEDIUM);
-            dc.setColor(COL_TICK, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, cy + 20, Graphics.FONT_XTINY, d.day_of_week + " " + d.day,
-                        Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-
-            // Left column = morning (dawn, sunrise), right column = evening (sunset, dusk).
-            // The dot colour matches the ring.
-            var lx = cx - 72;
-            var rx = cx + 12;
-            var y1 = cy + 52;
-            var y2 = cy + 76;
-            if (_dawn1H != null) { drawEntry(dc, lx, y1, COL_CIVIL, _dawn1H); }
-            drawEntry(dc, lx, y2, COL_DAY, _sunriseH);
-            drawEntry(dc, rx, y1, COL_DAY, _sunsetH);
-            if (_dusk1H != null) { drawEntry(dc, rx, y2, COL_CIVIL, _dusk1H); }
+            drawComplications(dc);
         }
     }
 }

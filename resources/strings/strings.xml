@@ -1,3 +1,14 @@
 <strings xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://developer.garmin.com/downloads/connect-iq/resources.xsd">
     <string id="AppName">SunCycleWatchFace</string>
+
+    <string id="style1">With hour numbers</string>
+    <string id="style2">No numbers</string>
+
+    <string id="colorWhite">White</string>
+    <string id="colorLightGray">Light Gray</string>
+    <string id="colorYellow">Yellow</string>
+    <string id="colorOrange">Orange</string>
+    <string id="colorGreen">Green</string>
+    <string id="colorCyan">Cyan</string>
+    <string id="colorRed">Red</string>
 </strings>

@@ -5,7 +5,7 @@
         Use "Monkey C: Edit Application" from the Visual Studio Code command palette
         to update the application attributes.
     -->
-    <iq:application id="50a510ad-cd14-4022-961a-ce5fe5a50c6b" type="watchface" name="@Strings.AppName" entry="SunCycleWatchFaceApp" launcherIcon="@Drawables.LauncherIcon" minApiLevel="3.3.0">
+    <iq:application id="50a510ad-cd14-4022-961a-ce5fe5a50c6b" type="watchface" name="@Strings.AppName" entry="SunCycleWatchFaceApp" launcherIcon="@Drawables.LauncherIcon" minApiLevel="5.1.0">
         <!--
             Use the following from the Visual Studio Code comand palette to edit
             the build targets:
@@ -21,13 +21,16 @@
             palette to update permissions.
         -->
         <iq:permissions>
+            <iq:uses-permission id="ComplicationSubscriber"/>
             <iq:uses-permission id="Positioning"/>
         </iq:permissions>
         <!--
             Use "Monkey C: Edit Languages" from the Visual Studio Code command
             palette to edit your compatible language list.
         -->
-        <iq:languages/>
+        <iq:languages>
+            <iq:language>eng</iq:language>
+        </iq:languages>
         <!--
             Use "Monkey C: Configure Monkey Barrel" from the Visual Studio Code
             command palette to edit the included barrels.

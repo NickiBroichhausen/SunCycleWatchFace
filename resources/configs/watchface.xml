@@ -1,0 +1,22 @@
+<resources xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://developer.garmin.com/downloads/connect-iq/resources.xsd">
+    <watchface-config>
+        <styles>
+            <style id="1" label="@Strings.style1" default="true"/>
+            <style id="2" label="@Strings.style2"/>
+        </styles>
+        <accentColors allowAny="true"/>
+        <data>
+            <complication id="1" allowAny="true"/>
+            <complication id="2" allowAny="true"/>
+        </data>
+        <dataColors>
+            <color label="@Strings.colorWhite" default="true">0xFFFFFF</color>
+            <color label="@Strings.colorLightGray">0xC0C0C0</color>
+            <color label="@Strings.colorYellow">0xFFC21A</color>
+            <color label="@Strings.colorOrange">0xFF8800</color>
+            <color label="@Strings.colorGreen">0x55FF55</color>
+            <color label="@Strings.colorCyan">0x55D0FF</color>
+            <color label="@Strings.colorRed">0xFF4040</color>
+        </dataColors>
+    </watchface-config>
+</resources>

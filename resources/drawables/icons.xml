@@ -1,0 +1,25 @@
+<drawables xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://developer.garmin.com/downloads/connect-iq/resources.xsd">
+    <bitmap id="IconAltitude" filename="icons/altitude.png" />
+    <bitmap id="IconBell" filename="icons/bell.png" />
+    <bitmap id="IconBodybattery" filename="icons/bodybattery.png" />
+    <bitmap id="IconCalories" filename="icons/calories.png" />
+    <bitmap id="IconFloors" filename="icons/floors.png" />
+    <bitmap id="IconHeart" filename="icons/heart.png" />
+    <bitmap id="IconIntensity" filename="icons/intensity.png" />
+    <bitmap id="IconResp" filename="icons/resp.png" />
+    <bitmap id="IconSolar" filename="icons/solar.png" />
+    <bitmap id="IconSpo2" filename="icons/spo2.png" />
+    <bitmap id="IconSteps" filename="icons/steps.png" />
+    <bitmap id="IconStress" filename="icons/stress.png" />
+    <bitmap id="IconSunrise" filename="icons/sunrise.png" />
+    <bitmap id="IconSunset" filename="icons/sunset.png" />
+    <bitmap id="IconTemp" filename="icons/temp.png" />
+    <bitmap id="IconWCloudy" filename="icons/w_cloudy.png" />
+    <bitmap id="IconWFog" filename="icons/w_fog.png" />
+    <bitmap id="IconWPartly" filename="icons/w_partly.png" />
+    <bitmap id="IconWRain" filename="icons/w_rain.png" />
+    <bitmap id="IconWSnow" filename="icons/w_snow.png" />
+    <bitmap id="IconWStorm" filename="icons/w_storm.png" />
+    <bitmap id="IconWSunny" filename="icons/w_sunny.png" />
+    <bitmap id="IconWWind" filename="icons/w_wind.png" />
+</drawables>
