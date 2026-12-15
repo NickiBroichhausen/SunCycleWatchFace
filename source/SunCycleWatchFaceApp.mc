@@ -1,28 +1,15 @@
 import Toybox.Application;
-import Toybox.Lang;
 import Toybox.WatchUi;
 
+// App entry point. Keep the class name in sync with manifest.xml
+// (entry="SunCycleWatchFaceApp") - the project wizard sets this when you name the project "SunCycleWatchFace".
 class SunCycleWatchFaceApp extends Application.AppBase {
 
     function initialize() {
         AppBase.initialize();
     }
 
-    // onStart() is called on application start up
-    function onStart(state as Dictionary?) as Void {
-    }
-
-    // onStop() is called when your application is exiting
-    function onStop(state as Dictionary?) as Void {
-    }
-
-    // Return the initial view of your application here
-    function getInitialView() as [Views] or [Views, InputDelegates] {
+    function getInitialView() {
         return [ new SunCycleWatchFaceView() ];
     }
-
-}
-
-function getApp() as SunCycleWatchFaceApp {
-    return Application.getApp() as SunCycleWatchFaceApp;
 }
