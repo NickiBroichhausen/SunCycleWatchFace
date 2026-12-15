@@ -393,6 +393,25 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         _sunKey = key;
     }
 
+    // Little sun: 8 rays, white core with an accent-coloured centre. No background.
+    private function drawSun(dc as Dc, x as Numeric, y as Numeric) as Void {
+        dc.setColor(COL_TEXT, Graphics.COLOR_TRANSPARENT);
+        if (_lowPower) {
+            dc.fillCircle(x, y, 4);
+            return;
+        }
+        dc.setPenWidth(2);
+        for (var k = 0; k < 8; k++) {
+            var a = k * 45;
+            var r1 = pointAt(x, y, 8, a);
+            var r2 = pointAt(x, y, 12, a);
+            dc.drawLine(r1[0], r1[1], r2[0], r2[1]);
+        }
+        dc.fillCircle(x, y, 6);
+        dc.setColor(_accentColor, Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(x, y, 3);
+    }
+
     // Draw both complications; the one being edited is hidden so the editor can pulse it.
     private function drawComplications(dc as Dc) as Void {
         var top = _topDrawable as ComplicationDrawable;
@@ -438,54 +457,37 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         dc.setColor(COL_DAY, Graphics.COLOR_TRANSPARENT);
         dc.drawArc(cx, cy, R, Graphics.ARC_CLOCKWISE, arcDeg(_sunriseH), arcDeg(_sunsetH));
 
-        // Hour ticks (longer every 6 hours) and labels 0 / 6 / 12 / 18
-        dc.setPenWidth(2);
-        dc.setColor(COL_TICK, Graphics.COLOR_TRANSPARENT);
+        // Hour ticks, drawn on top of the ring, each with a thin dark outline.
         for (var i = 0; i < 24; i++) {
             var deg = clockDeg(i);
-            var len = (i % 6 == 0) ? 22 : 12;
-            var p1 = pointAt(cx, cy, R - 12, deg);
-            var p2 = pointAt(cx, cy, R - 12 - len, deg);
-            dc.drawLine(p1[0], p1[1], p2[0], p2[1]);
+            var p1 = pointAt(cx, cy, R + 6, deg);
+            var p2 = pointAt(cx, cy, R - 6, deg);
+            if (_lowPower) {
+                dc.setPenWidth(1);
+                dc.setColor(COL_TICK, Graphics.COLOR_TRANSPARENT);
+                dc.drawLine(p1[0], p1[1], p2[0], p2[1]);
+            } else {
+                // dc.setPenWidth(4);
+                // dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+                // dc.drawLine(p1[0], p1[1], p2[0], p2[1]);
+                dc.setPenWidth(2);
+                dc.setColor(COL_TICK, Graphics.COLOR_TRANSPARENT);
+                dc.drawLine(p1[0], p1[1], p2[0], p2[1]);
+            }
         }
-        dc.setColor(COL_TEXT, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(COL_TICK, Graphics.COLOR_TRANSPARENT);
         var labels = (_style == Styles.PLAIN) ? [] : [ 0, 6, 12, 18 ];
         for (var j = 0; j < labels.size(); j++) {
-            var lp = pointAt(cx, cy, R - 50, clockDeg(labels[j]));
+            var lp = pointAt(cx, cy, R - 30, clockDeg(labels[j]));
             dc.drawText(lp[0], lp[1], Graphics.FONT_XTINY, labels[j].toString(),
                         Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
         }
 
-        // Markers on the ring: sunrise/sunset (big), dawn/dusk (small)
-        if (!_lowPower) {
-            var sp = pointAt(cx, cy, R, clockDeg(_sunriseH));
-            var ep = pointAt(cx, cy, R, clockDeg(_sunsetH));
-            dc.setColor(COL_DAY, Graphics.COLOR_TRANSPARENT);
-            dc.fillCircle(sp[0], sp[1], 8);
-            dc.fillCircle(ep[0], ep[1], 8);
-            if (_dawn1H != null && _dusk1H != null) {
-                var dp = pointAt(cx, cy, R, clockDeg(_dawn1H));
-                var up = pointAt(cx, cy, R, clockDeg(_dusk1H));
-                dc.setColor(COL_CIVIL, Graphics.COLOR_TRANSPARENT);
-                dc.fillCircle(dp[0], dp[1], 6);
-                dc.fillCircle(up[0], up[1], 6);
-            }
-        }
-
-        // Current time: hand + marker on the ring
+        // Current time: a small sun travelling along the ring
         var clock = System.getClockTime();
         var nowH = clock.hour + clock.min / 60.0;
-        var nowDeg = clockDeg(nowH);
-        var h1 = pointAt(cx, cy, 24, nowDeg);
-        var h2 = pointAt(cx, cy, R - 6, nowDeg);
-        dc.setColor(COL_TEXT, Graphics.COLOR_TRANSPARENT);
-        dc.setPenWidth(_lowPower ? 2 : 4);
-        dc.drawLine(h1[0], h1[1], h2[0], h2[1]);
-        if (!_lowPower) {
-            dc.fillCircle(h2[0], h2[1], 10);
-            dc.setColor(_accentColor, Graphics.COLOR_TRANSPARENT);
-            dc.fillCircle(h2[0], h2[1], 5);
-        }
+        var sunPos = pointAt(cx, cy, R, clockDeg(nowH));
+        drawSun(dc, sunPos[0], sunPos[1]);
 
         // Digital time in the middle (24h) + date
         var timeStr = clock.hour.format("%02d") + ":" + clock.min.format("%02d");
