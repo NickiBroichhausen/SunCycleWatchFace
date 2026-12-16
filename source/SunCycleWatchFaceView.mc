@@ -30,8 +30,6 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
 
     private const DEFAULT_ACCENT   = 0xFFFFFF;
     private const DEFAULT_DATA_COL  = 0xFFFFFF;
-    private const DEFAULT_TOP_TYPE    = Complications.COMPLICATION_TYPE_WEEKDAY_MONTHDAY;
-    private const DEFAULT_BOTTOM_TYPE = Complications.COMPLICATION_TYPE_BATTERY;
 
     private var _lowPower = false;
     private var _sunriseH = 6.0;    // local decimal hours
@@ -58,43 +56,54 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
     private var _style as Number = Styles.NUMBERS;
     private var _accentColor as Number = DEFAULT_ACCENT;
     private var _complicationColor as Number = DEFAULT_DATA_COL;
-    private var _topId as Complications.Id = new Complications.Id(DEFAULT_TOP_TYPE);
-    private var _bottomId as Complications.Id = new Complications.Id(DEFAULT_BOTTOM_TYPE);
-    private var _selectedId as Complications.Id?;      // complication currently being edited
+    private var _selectedSlot as Number = 0;           // slot currently being edited (0 = none)
     private var _editingComplication as Boolean = false;
-    private var _topDrawable as ComplicationDrawable?;
-    private var _bottomDrawable as ComplicationDrawable?;
+
+    // The four complication slots, same order everywhere:
+    // 0 = TOP1 (outer top), 1 = TOP2 (inner top), 2 = BOTTOM1 (inner bottom), 3 = BOTTOM2 (outer bottom)
+    private var _slotIds as Array<Complications.Id?> = [ null, null, null, null ];   // null = empty
+    private var _slotDrawables as Array<ComplicationDrawable> = [];
 
     function initialize(editMode as Boolean) {
         WatchFace.initialize();
         _editMode = editMode;
     }
 
-    // Create the two complication drawables and read the saved editor settings.
+    // Create the complication drawables and read the saved editor settings.
     function onLayout(dc as Dc) as Void {
         var cx = dc.getWidth() / 2;
         var cy = dc.getHeight() / 2;
-        // two slots: "top" above the time, "bottom" below it
-        _topDrawable = new ComplicationDrawable({
-            :identifier => "TopComplication", :centerX => cx, :centerY => cy - 86,
-            :color => DEFAULT_DATA_COL });
-        _bottomDrawable = new ComplicationDrawable({
-            :identifier => "BottomComplication", :centerX => cx, :centerY => cy + 86,
-            :color => DEFAULT_DATA_COL });
 
+        // Four slots, mirrored around the time. Per slot: id, default type, centre offset, box size.
+        var locations = [ ComplicationLocation.TOP1, ComplicationLocation.TOP2,
+                          ComplicationLocation.BOTTOM1, ComplicationLocation.BOTTOM2 ];
+        var offsetsY  = [ -110, -64, 64, 110 ];
+        var boxW      = [ 170, 150, 150, 170 ];
+        var boxH      = [ 36, 64, 64, 36 ];
+
+        _slotDrawables = [];
+        for (var i = 0; i < 4; i++) {
+            var d = new ComplicationDrawable({
+                :identifier => "Complication" + locations[i].toString(),
+                :centerX => cx, :centerY => cy + offsetsY[i],
+                :boxW => boxW[i], :boxH => boxH[i],
+                :dialX => cx, :dialY => cy,
+                :color => DEFAULT_DATA_COL });
+            d.setHint(_editMode);
+            _slotDrawables.add(d);
+        }
+
+        // Types come from the editor settings (defaults are marked in watchface.xml)
         var settings = WatchFaceConfig.getSettings(null);
-        // null only on watches that do not support the native editor
         if (settings != null) {
             updateConfiguration(settings, null);
-        } else {
-            updateComplicationText(_topDrawable, _topId);
-            updateComplicationText(_bottomDrawable, _bottomId);
         }
 
         // Live updates only on the real watch face; the editor just needs a snapshot.
         if (!_editMode) {
-            Complications.subscribeToUpdates(_topId);
-            Complications.subscribeToUpdates(_bottomId);
+            for (var i = 0; i < 4; i++) {
+                subscribeSlot(i);
+            }
             Complications.registerComplicationChangeCallback(method(:onComplicationChange));
         }
     }
@@ -121,21 +130,14 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         var list = config.complicationSettings;
         if (list != null) {
             for (var i = 0; i < list.size(); i++) {
-                var c = list[i];
-                var slot = c.uniqueIdentifier;
-                var cid = c.complicationId;
-                if (slot == null) {
+                var slot = slotIndex(list[i].uniqueIdentifier);
+                if (slot < 0) {
                     continue;
                 }
-                if (slot == ComplicationLocation.TOP) {
-                    if (cid == null) { cid = new Complications.Id(DEFAULT_TOP_TYPE); }
-                    updateComplicationText(_topDrawable, cid);
-                    if (_topId.getType() != cid.getType()) { _topId = cid; }
-                } else if (slot == ComplicationLocation.BOTTOM) {
-                    if (cid == null) { cid = new Complications.Id(DEFAULT_BOTTOM_TYPE); }
-                    updateComplicationText(_bottomDrawable, cid);
-                    if (_bottomId.getType() != cid.getType()) { _bottomId = cid; }
-                }
+                // null = the user picked "None": the slot stays empty
+                _slotIds[slot] = list[i].complicationId;
+                refreshSlot(slot);
+                subscribeSlot(slot);
             }
         }
 
@@ -145,19 +147,57 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
 
     // Complication value changed on the watch (e.g. steps went up).
     function onComplicationChange(id as Complications.Id) as Void {
-        if (id.equals(_topId)) {
-            updateComplicationText(_topDrawable, id);
-        } else if (id.equals(_bottomId)) {
-            updateComplicationText(_bottomDrawable, id);
+        // independent checks: two slots may show the same data type
+        for (var i = 0; i < 4; i++) {
+            var slotId = _slotIds[i];
+            if (slotId != null && id.equals(slotId)) {
+                refreshSlot(i);
+            }
         }
         WatchUi.requestUpdate();
+    }
+
+    // Slot index (0..3) of a ComplicationLocation, or -1
+    private function slotIndex(location as Number?) as Number {
+        if (location == null || location < ComplicationLocation.TOP1 || location > ComplicationLocation.BOTTOM2) {
+            return -1;
+        }
+        return location - ComplicationLocation.TOP1;
+    }
+
+    // Empty slot ("None") = no id, or the invalid type.
+    private function isEmptyId(id as Complications.Id?) as Boolean {
+        return id == null || id.getType() == Complications.COMPLICATION_TYPE_INVALID;
+    }
+
+    // Reload the content of one slot from its complication id.
+    private function refreshSlot(slot as Number) as Void {
+        var drawable = _slotDrawables[slot];
+        var id = _slotIds[slot];
+        if (isEmptyId(id)) {
+            drawable.clearContent();
+        } else {
+            updateComplicationText(drawable, id as Complications.Id);
+        }
+    }
+
+    private function subscribeSlot(slot as Number) as Void {
+        var id = _slotIds[slot];
+        if (_editMode || isEmptyId(id)) {
+            return;
+        }
+        try {
+            Complications.subscribeToUpdates(id as Complications.Id);
+        } catch (ex) {
+            System.println("subscribe failed: " + ex.getErrorMessage());
+        }
     }
 
     function updateComplicationText(drawable as ComplicationDrawable?, id as Complications.Id) as Void {
         if (drawable == null) {
             return;
         }
-        try{
+        try {
             var c = Complications.getComplication(id);
             var label = c.shortLabel;
             if (label == null) { label = c.longLabel; }
@@ -175,8 +215,9 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
             }
             drawable.setContent(type, label, valueText, number);
         } catch (ex) {
+            // type not available on this watch: show nothing
             System.println("complication error: " + ex.getErrorMessage());
-            drawable.setContent(0, "", "ERROR", null);
+            drawable.clearContent();
         }
     }
 
@@ -215,31 +256,25 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
     }
 
     // Which complication (if any) is at this screen position? Used by the delegate for taps.
-    function getTappedComplication(x as Number, y as Number) as ComplicationLocation.Value? {
-        if (_topDrawable != null && (_topDrawable as ComplicationDrawable).containsPoint(x, y)) {
-            return ComplicationLocation.TOP;
-        }
-        if (_bottomDrawable != null && (_bottomDrawable as ComplicationDrawable).containsPoint(x, y)) {
-            return ComplicationLocation.BOTTOM;
+    function getTappedComplication(x as Number, y as Number) as Number? {
+        for (var i = 0; i < _slotDrawables.size(); i++) {
+            if (_slotDrawables[i].containsPoint(x, y)) {
+                return ComplicationLocation.TOP1 + i;
+            }
         }
         return null;
     }
 
     // The system asks for the drawable of the complication the user selected in the editor.
     function getComplication(complication as ComplicationRef) as ComplicationDrawableRef or Null {
-        var drawable = null;
+        var slot = slotIndex(complication.uniqueIdentifier);
         _editingComplication = true;
-        if (complication.uniqueIdentifier == ComplicationLocation.TOP) {
-            drawable = _topDrawable;
-            _selectedId = _topId;
-        } else if (complication.uniqueIdentifier == ComplicationLocation.BOTTOM) {
-            drawable = _bottomDrawable;
-            _selectedId = _bottomId;
-        }
         WatchUi.requestUpdate();
-        if (drawable == null) {
+        if (slot < 0 || slot >= _slotDrawables.size()) {
             return null;
         }
+        _selectedSlot = ComplicationLocation.TOP1 + slot;
+        var drawable = _slotDrawables[slot];
         return new WatchUi.ComplicationDrawableRef({
             :drawable => drawable,
             :boundingBox => drawable.getBoundingBox()
@@ -635,21 +670,15 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         }
     }
 
-    // Draw both complications; the one being edited is hidden so the editor can pulse it.
+    // Draw all complications; the one being edited is hidden so the editor can pulse it.
     private function drawComplications(dc as Dc) as Void {
-        var top = _topDrawable as ComplicationDrawable;
-        var bottom = _bottomDrawable as ComplicationDrawable;
-        top.setColor(_complicationColor);
-        bottom.setColor(_complicationColor);
-
-        top.setVisible(!(_editingComplication && _selectedId != null && _selectedId.equals(_topId)));
-        bottom.setVisible(!(_editingComplication && _selectedId != null && _selectedId.equals(_bottomId)));
-        top.draw(dc);
-        bottom.draw(dc);
-
-        // Visible again, so the editor can ask for them
-        top.setVisible(true);
-        bottom.setVisible(true);
+        for (var i = 0; i < _slotDrawables.size(); i++) {
+            var d = _slotDrawables[i];
+            d.setColor(_complicationColor);
+            d.setVisible(!(_editingComplication && _selectedSlot == ComplicationLocation.TOP1 + i));
+            d.draw(dc);
+            d.setVisible(true);   // visible again, so the editor can ask for it
+        }
     }
 
     // ---------------------------------------------------------------- drawing

@@ -5,6 +5,8 @@ import Toybox.Math;
 import Toybox.Weather;
 import Toybox.WatchUi;
 import Toybox.System;
+import Toybox.Time;
+import Toybox.Time.Gregorian;
 
 // One complication slot: a small icon (bitmap from resources/drawables/icons) with the value underneath.
 // The drawable occupies a box of 110 x 64 px around (centerX, centerY). The watch face
@@ -16,26 +18,50 @@ class ComplicationDrawable extends WatchUi.Drawable {
 
     private var _color as Graphics.ColorType = Graphics.COLOR_WHITE;
     private var _type as Number = 0;
-    private var _label as String = "";
     private var _value as String = "";
     private var _number as Number? = null;   // battery percent, or the weather condition
     private var _iconCache as Dictionary = {};
+    private const WEEK_FONT_PX  = 24;      // letter size of the week bar
+    private const WEEK_SPACING_PX = 20;    // distance between two days along the arc
+    private const WEEK_PILL_R   = 10;      // radius of today's circle
+    private var _showHint as Boolean = false;   // editor only: show "+" on an empty slot
+    private var _dialX as Number = 208;
+    private var _dialY as Number = 208;
+    private var _weekFont = null;
+    private var _weekFontReady as Boolean = false;
 
-    // options: :identifier, :centerX, :centerY, :color
+    // options: :identifier, :centerX, :centerY, :color, :dialX, :dialY (dial centre), optional :boxW, :boxH
     function initialize(options as Dictionary) {
         var cx = options[:centerX] as Number;
         var cy = options[:centerY] as Number;
+        var bw = BOX_W;
+        var bh = BOX_H;
+        if (options[:boxW] != null) { bw = options[:boxW] as Number; }
+        if (options[:boxH] != null) { bh = options[:boxH] as Number; }
+        if (options[:dialX] != null) { _dialX = options[:dialX] as Number; }
+        if (options[:dialY] != null) { _dialY = options[:dialY] as Number; }
         Drawable.initialize({
             :identifier => options[:identifier],
-            :locX => cx - BOX_W / 2,
-            :locY => cy - BOX_H / 2,
-            :width => BOX_W,
-            :height => BOX_H
+            :locX => cx - bw / 2,
+            :locY => cy - bh / 2,
+            :width => bw,
+            :height => bh
         });
         var c = options[:color] as Graphics.ColorType?;
         if (c != null) {
             _color = c;
         }
+    }
+
+    function setHint(on as Boolean) as Void {
+        _showHint = on;
+    }
+
+    function clearContent() as Void {
+        _type = 0;
+        _label = "";
+        _value = "";
+        _number = null;
     }
 
     function setColor(color as Graphics.ColorType) as Void {
@@ -74,10 +100,23 @@ class ComplicationDrawable extends WatchUi.Drawable {
             return;
         }
         var cx = (locX + width / 2).toNumber();
-        var iconY = (locY + 18).toNumber();
-        var textY = (locY + 42).toNumber();
-        if (_value.length() == 0) {
-            iconY = (locY + height / 2).toNumber();   // icon only (weather): centre it
+
+        // Any slot with the weekday + date data type draws the week bar instead of text
+        if (_type == Complications.COMPLICATION_TYPE_WEEKDAY_MONTHDAY) {
+            drawWeekBar(dc);
+            return;
+        }
+
+        var midY = (locY + height / 2).toNumber();
+
+        // Empty slot: nothing, except a faint "+" in the editor so the slot can be found
+        if (_type == 0 && _value.length() == 0) {
+            if (_showHint) {
+                dc.setColor(0x505050, Graphics.COLOR_TRANSPARENT);
+                dc.drawText(cx, midY, Graphics.FONT_XTINY, "+",
+                            Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+            }
+            return;
         }
 
         var col = _color;
@@ -88,31 +127,107 @@ class ComplicationDrawable extends WatchUi.Drawable {
         dc.setColor(col, Graphics.COLOR_TRANSPARENT);
         dc.setPenWidth(2);
 
+        // Icon and value in ONE line: [icon] value, the pair centred in the slot
+        var icon = isBattery ? null : iconFor();
+        if (!isBattery && icon == null) {
+            // No icon for this data type (e.g. date): just the value, centred, no label
+            if (_value.length() > 0) {
+                dc.drawText(cx, midY, Graphics.FONT_XTINY, _value,
+                            Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+            }
+            return;
+        }
+
+        var iconW = isBattery ? 28 : icon.getWidth();   // battery: body 24 + tip 4
+        var gap = 6;
+        var tw = (_value.length() > 0) ? dc.getTextWidthInPixels(_value, Graphics.FONT_XTINY) : 0;
+        var total = iconW + ((tw > 0) ? gap + tw : 0);
+        var x0 = cx - total / 2;
+
         if (isBattery) {
-            drawBattery(dc, cx, iconY);
+            drawBattery(dc, x0 + 12, midY);
         } else {
-            var icon = iconFor();
-            if (icon != null) {
-                var x0 = cx - icon.getWidth() / 2;
-                var y0 = iconY - icon.getHeight() / 2;
-                if (dc has :drawBitmap2) {
-                    dc.drawBitmap2(x0, y0, icon, { :tintColor => col });
-                } else {
-                    dc.drawBitmap(x0, y0, icon);
-                }
+            var y0 = midY - icon.getHeight() / 2;
+            if (dc has :drawBitmap2) {
+                dc.drawBitmap2(x0, y0, icon, { :tintColor => col });
             } else {
-                // No icon for this data type (e.g. date): just the value, centred, no label
-                if (_value.length() > 0) {
-                    dc.drawText(cx, (locY + height / 2).toNumber(), Graphics.FONT_XTINY, _value,
-                                Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-                }
-                return;
+                dc.drawBitmap(x0, y0, icon);
             }
         }
-        if (_value.length() > 0) {
+        if (tw > 0) {
             dc.setColor(col, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, textY, Graphics.FONT_XTINY, _value,
-                        Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+            dc.drawText(x0 + iconW + gap, midY, Graphics.FONT_XTINY, _value,
+                        Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+        }
+    }
+
+    // Which day of the week is it? Monday = 0 ... Sunday = 6.
+    // First tries to read it from the complication text ("Tue 16", "Di 16"), because that is
+    // what the watch shows; if the text is in another language, falls back to the watch clock.
+    private function weekdayIndex() as Number {
+        if (_value.length() >= 2) {
+            var two = _value.substring(0, 2).toLower();
+            var en = [ "mo", "tu", "we", "th", "fr", "sa", "su" ];
+            var de = [ "mo", "di", "mi", "do", "fr", "sa", "so" ];
+            for (var i = 0; i < 7; i++) {
+                if (two.equals(en[i]) || two.equals(de[i])) {
+                    return i;
+                }
+            }
+        }
+        var dow = Gregorian.info(Time.now(), Time.FORMAT_SHORT).day_of_week as Number;
+        return (dow + 5) % 7;   // day_of_week: Sunday = 1 ... Saturday = 7
+    }
+
+    // Week bar: M T W T F S S on an arc around the dial centre, concentric with the rings.
+    // Works in every slot: above the dial centre the letters curve like a frown, below it like a smile.
+    // Today = filled circle in the data colour with a black letter; other days dimmed.
+    private function drawWeekBar(dc as Dc) as Void {
+        var today = weekdayIndex();
+        var letters = [ "M", "T", "W", "T", "F", "S", "S" ];
+        var base = _color as Number;
+        var dim = (base >> 1) & 0x7F7F7F;   // half-bright version of the data colour
+
+        if (!_weekFontReady) {
+            _weekFontReady = true;
+            if (Graphics has :getVectorFont) {
+                _weekFont = Graphics.getVectorFont({
+                    :face => [ "RobotoCondensedBold", "RobotoBold", "BionicBold", "RobotoRegular" ],
+                    :size => WEEK_FONT_PX });
+            }
+        }
+        var font = (_weekFont != null) ? _weekFont : Graphics.FONT_XTINY;
+
+        // arc radius from the slot position (+4 because the middle letter sits on the arc's outer point)
+        var slotY = locY + height / 2.0;
+        var above = (slotY < _dialY);
+        var r = (above ? (_dialY - slotY) : (slotY - _dialY)) + 4;
+        var step = WEEK_SPACING_PX / r * 180.0 / Math.PI;   // degrees between two days
+
+        for (var i = 0; i < 7; i++) {
+            // degrees clockwise from the top; Monday is always on the left
+            var deg = above ? ((i - 3) * step) : (180.0 + (3 - i) * step);
+            var rad = deg * Math.PI / 180.0;
+            var lx = _dialX + r * Math.sin(rad);
+            var ly = _dialY - r * Math.cos(rad);
+            var isToday = (i == today);
+            if (isToday) {
+                dc.setColor(base, Graphics.COLOR_TRANSPARENT);
+                dc.fillCircle(lx, ly, WEEK_PILL_R);
+            }
+            dc.setColor(isToday ? Graphics.COLOR_BLACK : dim, Graphics.COLOR_TRANSPARENT);
+            if (dc has :drawRadialText) {
+                // Capitals are about as tall as ascent minus descent; the letter's middle is half of that
+                // away from its baseline.
+                var _weekHalfCap = (Graphics.getFontAscent(font) - Graphics.getFontDescent(font)) / 2.0;
+                dc.drawRadialText(_dialX, _dialY, font, letters[i], Graphics.TEXT_JUSTIFY_CENTER,
+                                  90 - deg, above ? (r - _weekHalfCap) : (r + _weekHalfCap),
+                                  above ? Graphics.RADIAL_TEXT_DIRECTION_CLOCKWISE
+                                        : Graphics.RADIAL_TEXT_DIRECTION_COUNTER_CLOCKWISE);
+            } else {
+                dc.drawText(lx, ly, font, letters[i],
+                            Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+            }
         }
     }
 
