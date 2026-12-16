@@ -17,8 +17,8 @@ import Toybox.WatchUi;
 class SunCycleWatchFaceView extends WatchUi.WatchFace {
 
     // Colours (24-bit RGB)
-    private const COL_NIGHT = 0x141E36;   // night
-    private const COL_NAUT  = 0x2D5C9A;   // nautical twilight (sun 6-12 deg below horizon)
+    private const COL_NIGHT = 0x2A3A75;   // night
+    private const COL_NAUT  = 0x4A8CD6;   // nautical twilight (sun 6-12 deg below horizon)
     private const COL_CIVIL = 0xE0703A;   // civil twilight (sun 0-6 deg below horizon)
     private const COL_DAY   = 0xFFC21A;   // daylight
     private const COL_TICK  = 0x8A8A8A;
