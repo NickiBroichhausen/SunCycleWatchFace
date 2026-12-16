@@ -73,10 +73,10 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         var cy = dc.getHeight() / 2;
         // two slots: "top" above the time, "bottom" below it
         _topDrawable = new ComplicationDrawable({
-            :identifier => "TopComplication", :centerX => cx, :centerY => cy - 88,
+            :identifier => "TopComplication", :centerX => cx, :centerY => cy - 86,
             :color => DEFAULT_DATA_COL });
         _bottomDrawable = new ComplicationDrawable({
-            :identifier => "BottomComplication", :centerX => cx, :centerY => cy + 84,
+            :identifier => "BottomComplication", :centerX => cx, :centerY => cy + 86,
             :color => DEFAULT_DATA_COL });
 
         var settings = WatchFaceConfig.getSettings(null);
@@ -707,7 +707,8 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         // Digital time in the middle (24h) + date
         var timeStr = clock.hour.format("%02d") + ":" + clock.min.format("%02d");
         dc.setColor(_accentColor, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, cy + 8, _lowPower ? Graphics.FONT_MEDIUM : Graphics.FONT_NUMBER_MILD, timeStr,
+        var timeFont = _lowPower ? Graphics.FONT_MEDIUM : Graphics.FONT_NUMBER_MILD;
+        dc.drawText(cx, cy, timeFont, timeStr,
                     Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
 
         if (!_lowPower) {
