@@ -28,7 +28,7 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
     private const DEFAULT_LAT = 52.52;
     private const DEFAULT_LON = 13.405;
 
-    private const DEFAULT_ACCENT   = 0xFFC21A;
+    private const DEFAULT_ACCENT   = 0xFFFFFF;
     private const DEFAULT_DATA_COL  = 0xFFFFFF;
     private const DEFAULT_TOP_TYPE    = Complications.COMPLICATION_TYPE_WEEKDAY_MONTHDAY;
     private const DEFAULT_BOTTOM_TYPE = Complications.COMPLICATION_TYPE_BATTERY;
@@ -154,22 +154,27 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         if (drawable == null) {
             return;
         }
-        var c = Complications.getComplication(id);
-        var label = c.shortLabel;
-        if (label == null) { label = c.longLabel; }
-        if (label == null) { label = ""; }
+        try{
+            var c = Complications.getComplication(id);
+            var label = c.shortLabel;
+            if (label == null) { label = c.longLabel; }
+            if (label == null) { label = ""; }
 
-        var raw = c.value;
-        var type = id.getType();
-        var valueText = formatValue(type, raw);
-        var number = null;
-        if (type == Complications.COMPLICATION_TYPE_BATTERY && raw instanceof Number) {
-            number = raw;
-            valueText = raw.toString() + "%";
-        } else if (isWeatherType(type) && raw instanceof Number) {
-            number = raw;   // weather condition, picks the icon
+            var raw = c.value;
+            var type = id.getType();
+            var valueText = formatValue(type, raw);
+            var number = null;
+            if (type == Complications.COMPLICATION_TYPE_BATTERY && raw instanceof Number) {
+                number = raw;
+                valueText = raw.toString() + "%";
+            } else if (isWeatherType(type) && raw instanceof Number) {
+                number = raw;   // weather condition, picks the icon
+            }
+            drawable.setContent(type, label, valueText, number);
+        } catch (ex) {
+            System.println("complication error: " + ex.getErrorMessage());
+            drawable.setContent(0, "", "ERROR", null);
         }
-        drawable.setContent(type, label, valueText, number);
     }
 
     private function isWeatherType(type as Number) as Boolean {
@@ -246,6 +251,21 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
     function onExitSleep() as Void {
         _lowPower = false;
         WatchUi.requestUpdate();
+    }
+
+    // True if the coldest or warmest label is drawn on top of hour number n
+    private function coveredByTemp(n as Number) as Boolean {
+        if (_fcMin < 0 || _fcMax < 0 || _fcMin == _fcMax) {
+            return false;
+        }
+        return nearHour(n, _fcMin) || nearHour(n, _fcMax);
+    }
+
+    private function nearHour(n as Number, h as Number) as Boolean {
+        var d = h + 0.5 - n;
+        if (d < 0) { d = -d; }
+        if (d > 12) { d = 24 - d; }
+        return d <= 1.0;
     }
 
     // ---------------------------------------------------------------- helpers
@@ -401,23 +421,25 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         _sunKey = key;
     }
 
-    // Little sun: 8 rays, white core with an accent-coloured centre. No background.
-    private function drawSun(dc as Dc, x as Numeric, y as Numeric) as Void {
-        dc.setColor(COL_TEXT, Graphics.COLOR_TRANSPARENT);
+    // "Now" marker: a thin white bar across the ring, slightly longer than the ring is wide,
+    // with a black outline so it shows on every ring colour.
+    private function drawNowMarker(dc as Dc, cx as Number, cy as Number, R as Number, deg as Numeric) as Void {
+        var a = pointAt(cx, cy, R - 10, deg);
+        var b = pointAt(cx, cy, R + 10, deg);
         if (_lowPower) {
-            dc.fillCircle(x, y, 4);
+            dc.setPenWidth(3);
+            dc.setColor(COL_TEXT, Graphics.COLOR_TRANSPARENT);
+            dc.drawLine(a[0], a[1], b[0], b[1]);
             return;
         }
-        dc.setPenWidth(2);
-        for (var k = 0; k < 8; k++) {
-            var a = k * 45;
-            var r1 = pointAt(x, y, 8, a);
-            var r2 = pointAt(x, y, 12, a);
-            dc.drawLine(r1[0], r1[1], r2[0], r2[1]);
-        }
-        dc.fillCircle(x, y, 6);
-        dc.setColor(_accentColor, Graphics.COLOR_TRANSPARENT);
-        dc.fillCircle(x, y, 3);
+        var a2 = pointAt(cx, cy, R - 11.5, deg);
+        var b2 = pointAt(cx, cy, R + 11.5, deg);
+        dc.setPenWidth(9);
+        dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(a2[0], a2[1], b2[0], b2[1]);
+        dc.setPenWidth(5);
+        dc.setColor(COL_TEXT, Graphics.COLOR_TRANSPARENT);
+        dc.drawLine(a[0], a[1], b[0], b[1]);
     }
 
     // Reads the hourly forecast (at most once per minute) into per-hour-of-day slots.
@@ -528,6 +550,10 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
             dc.drawArc(cx, cy, rb, Graphics.ARC_CLOCKWISE, arcDeg(h), arcDeg(h + 1));
             dc.setPenWidth(6);
         }
+    }
+
+    private function drawRain(dc as Dc, cx as Number, cy as Number, R as Number) as Void {
+        var rb = R + 15;
         // Rain: a blue drop with a black outline for hours with >= 50% chance of rain
         // (bigger drop = very likely, >= 80%)
         for (var h = 0; h < 24; h++) {
@@ -536,7 +562,7 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
                 continue;
             }
             var fill = _fcTomorrow[h] ? dimColor(0x40B8FF) : 0x40B8FF;
-            drawDrop(dc, cx, cy, rb - 1, clockDeg(h + 0.5), (rain >= 80) ? 4.5 : 3.2, fill);
+            drawDrop(dc, cx, cy, rb - 1, clockDeg(h + 0.5), (rain >= 80) ? 6.0 : 4.2, fill);
         }
     }
 
@@ -551,12 +577,6 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
     }
 
     private function drawTempLabel(dc as Dc, cx as Number, cy as Number, R as Number, h as Number) as Void {
-        if (_style != Styles.PLAIN) {
-            var m = h % 6;
-            if (m == 0 || m == 1 || m == 5) {
-                return;   // too close to one of the hour numbers
-            }
-        }
         var txt = Math.round(_fcTemp[h]).toNumber().toString() + "°";
         var deg = clockDeg(h + 0.5);
         var sx = Math.sin(deg * Math.PI / 180.0);
@@ -645,13 +665,6 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         dc.setColor(COL_DAY, Graphics.COLOR_TRANSPARENT);
         dc.drawArc(cx, cy, R, Graphics.ARC_CLOCKWISE, arcDeg(_sunriseH), arcDeg(_sunsetH));
 
-        // Forecast band outside the ring (not in low-power mode)
-        if (!_lowPower) {
-            updateForecast();
-            drawForecast(dc, cx, cy, R);
-            drawTempLabels(dc, cx, cy, R);
-        }
-
         // Hour ticks, drawn on top of the ring, each with a thin dark outline.
         for (var i = 0; i < 24; i++) {
             var deg = clockDeg(i);
@@ -670,23 +683,30 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
                 dc.drawLine(p1[0], p1[1], p2[0], p2[1]);
             }
         }
-        dc.setColor(COL_TICK, Graphics.COLOR_TRANSPARENT);
-        var labels = (_style == Styles.PLAIN) ? [] : [ 0, 6, 12, 18 ];
+        var labels = (_style == Styles.PLAIN) ? [] : [ 0, 3, 6, 9, 12, 15, 18, 21 ];
         for (var j = 0; j < labels.size(); j++) {
+            dc.setColor(coveredByTemp(labels[j]) ? 0x404040 : COL_TICK, Graphics.COLOR_TRANSPARENT);
             var lp = pointAt(cx, cy, R - 30, clockDeg(labels[j]));
             dc.drawText(lp[0], lp[1], Graphics.FONT_XTINY, labels[j].toString(),
                         Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
         }
 
+        // Forecast band outside the ring (not in low-power mode)
+        if (!_lowPower) {
+            updateForecast();
+            drawForecast(dc, cx, cy, R);
+            drawTempLabels(dc, cx, cy, R);
+            drawRain(dc, cx, cy, R);
+        }
+
         // Current time: a small sun travelling along the ring
         var clock = System.getClockTime();
         var nowH = clock.hour + clock.min / 60.0;
-        var sunPos = pointAt(cx, cy, R, clockDeg(nowH));
-        drawSun(dc, sunPos[0], sunPos[1]);
+        drawNowMarker(dc, cx, cy, R, clockDeg(nowH));
 
         // Digital time in the middle (24h) + date
         var timeStr = clock.hour.format("%02d") + ":" + clock.min.format("%02d");
-        dc.setColor(COL_TEXT, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(_accentColor, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, cy + 8, _lowPower ? Graphics.FONT_MEDIUM : Graphics.FONT_NUMBER_MILD, timeStr,
                     Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
 

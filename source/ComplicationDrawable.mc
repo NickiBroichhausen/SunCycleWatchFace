@@ -4,6 +4,7 @@ import Toybox.Lang;
 import Toybox.Math;
 import Toybox.Weather;
 import Toybox.WatchUi;
+import Toybox.System;
 
 // One complication slot: a small icon (bitmap from resources/drawables/icons) with the value underneath.
 // The drawable occupies a box of 110 x 64 px around (centerX, centerY). The watch face
@@ -60,6 +61,14 @@ class ComplicationDrawable extends WatchUi.Drawable {
     }
 
     function draw(dc as Dc) as Void {
+        try {
+            drawInner(dc);
+        } catch (ex) {
+            System.println("complication draw error: " + ex.getErrorMessage());
+        }
+    }
+
+    private function drawInner(dc as Dc) as Void {
         // The editor hides the slot it is currently highlighting
         if (!isVisible) {
             return;
