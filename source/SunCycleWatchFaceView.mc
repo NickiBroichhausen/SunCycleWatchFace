@@ -50,6 +50,9 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
     private var _fcMax = -1;             // hour with the highest forecast temperature
     private var _fcKey  = -1;             // day, hour and minute of the last refresh
 
+    private const KEEP_PAST_HOURS = 3;        // how many past hours stay on the band
+    private var _fcTime = new [24];           // epoch seconds of the hour each slot belongs to
+
     // --- native watch face editor state ---
     private var _editMode as Boolean = false;          // launched by the on-device editor?
     private var _style as Number = Styles.NUMBERS;
@@ -442,47 +445,59 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         dc.drawLine(a[0], a[1], b[0], b[1]);
     }
 
-    // Reads the hourly forecast (at most once per minute) into per-hour-of-day slots.
+    // Reads the hourly forecast (at most once per minute). Old hours are kept for KEEP_PAST_HOURS,
+    // so the band also shows the last few hours behind the "now" bar.
     private function updateForecast() as Void {
         var now = Time.now();
+        var nowSec = now.value();
         var today = Gregorian.info(now, Time.FORMAT_SHORT);
         var key = (today.day * 100 + today.hour) * 100 + today.min;
         if (key == _fcKey) {
             return;
         }
         _fcKey = key;
+
+        // 1. drop hours older than KEEP_PAST_HOURS
+        var oldest = nowSec - (nowSec % 3600) - KEEP_PAST_HOURS * 3600;
         for (var h = 0; h < 24; h++) {
-            _fcTemp[h] = null;
-            _fcRain[h] = 0;
-            _fcTomorrow[h] = false;
+            if (_fcTemp[h] != null && _fcTime[h] < oldest) {
+                _fcTemp[h] = null;
+                _fcRain[h] = 0;
+            }
         }
+
+        // 2. add / refresh the hours the watch currently has
+        var list = Weather.getHourlyForecast();
+        if (list != null) {
+            for (var i = 0; i < list.size(); i++) {
+                var f = list[i];
+                var t = f.forecastTime;
+                var temp = f.temperature;
+                if (t == null || temp == null) {
+                    continue;
+                }
+                var h = Gregorian.info(t, Time.FORMAT_SHORT).hour;   // local hour of day
+                var pc = f.precipitationChance;
+                _fcTemp[h] = temp.toFloat();
+                _fcRain[h] = (pc == null) ? 0 : pc;
+                _fcTime[h] = t.value();
+            }
+        }
+
+        // 3. tomorrow flags and coldest / warmest hour over everything we hold
         _fcMin = -1;
         _fcMax = -1;
         var lo = 999.0;
         var hi = -999.0;
-
-        var list = Weather.getHourlyForecast();
-        if (list == null) {
-            return;
-        }
-        for (var i = 0; i < list.size(); i++) {
-            var f = list[i];
-            var t = f.forecastTime;
-            var temp = f.temperature;
-            if (t == null || temp == null) {
+        for (var h = 0; h < 24; h++) {
+            if (_fcTemp[h] == null) {
+                _fcTomorrow[h] = false;
                 continue;
             }
-            var info = Gregorian.info(t, Time.FORMAT_SHORT);   // local time
-            var h = info.hour;
-            if (_fcTemp[h] != null) {
-                continue;   // first occurrence of this hour wins
-            }
-            _fcTemp[h] = temp.toFloat();
-            var pc = f.precipitationChance;
-            _fcRain[h] = (pc == null) ? 0 : pc;
-            _fcTomorrow[h] = (info.day != today.day);
-            if (temp < lo) { lo = temp; _fcMin = h; }
-            if (temp > hi) { hi = temp; _fcMax = h; }
+            var d = Gregorian.info(new Time.Moment(_fcTime[h]), Time.FORMAT_SHORT);
+            _fcTomorrow[h] = (d.day != today.day);
+            if (_fcTemp[h] < lo) { lo = _fcTemp[h]; _fcMin = h; }
+            if (_fcTemp[h] > hi) { hi = _fcTemp[h]; _fcMax = h; }
         }
     }
 
