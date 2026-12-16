@@ -18,6 +18,7 @@ class ComplicationDrawable extends WatchUi.Drawable {
 
     private var _color as Graphics.ColorType = Graphics.COLOR_WHITE;
     private var _type as Number = 0;
+    private var _label as String = "";
     private var _value as String = "";
     private var _number as Number? = null;   // battery percent, or the weather condition
     private var _iconCache as Dictionary = {};

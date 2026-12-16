@@ -172,6 +172,7 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
 
     // Reload the content of one slot from its complication id.
     private function refreshSlot(slot as Number) as Void {
+        if (slot >= _slotDrawables.size()) { return; }   // layout has not run yet
         var drawable = _slotDrawables[slot];
         var id = _slotIds[slot];
         if (isEmptyId(id)) {
