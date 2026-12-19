@@ -18,7 +18,7 @@ import Toybox.Application.Storage;
 class SunCycleWatchFaceView extends WatchUi.WatchFace {
 
     // Colours (24-bit RGB)
-    private const COL_NIGHT = 0x2A3A75;   // night
+    private const COL_NIGHT = 0x354895;   // night
     private const COL_NAUT  = 0x4A8CD6;   // nautical twilight (sun 6-12 deg below horizon)
     private const COL_CIVIL = 0xE0703A;   // civil twilight (sun 0-6 deg below horizon)
     private const COL_DAY   = 0xFFC21A;   // daylight
@@ -612,7 +612,7 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
     // Thin band outside the sun ring: temperature colour per hour (tomorrow's hours dimmed),
     // raindrops mark hours with a high chance of rain.
     private function drawForecast(dc as Dc, cx as Number, cy as Number, R as Number) as Void {
-        var rb = R + 17;
+        var rb = R + 19;
         dc.setPenWidth(6);
         for (var h = 0; h < 24; h++) {
             var t = _fcTemp[h];
@@ -645,7 +645,7 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
     }
 
     private function drawRain(dc as Dc, cx as Number, cy as Number, R as Number) as Void {
-        var rb = R + 15;
+        var rb = R + 17;
         // Rain: a blue drop with a black outline for hours with >= 50% chance of rain
         // (bigger drop = very likely, >= 80%)
         for (var h = 0; h < 24; h++) {
@@ -675,7 +675,7 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         var cs = Math.cos(deg * Math.PI / 180.0);
         var d = dc.getTextDimensions(txt, Graphics.FONT_XTINY);
         var half = ((sx < 0) ? -sx : sx) * d[0] / 2.0 + ((cs < 0) ? -cs : cs) * d[1] / 2.0;
-        var p = pointAt(cx, cy, R - 10 - half, deg);
+        var p = pointAt(cx, cy, R - 8 - half, deg);
 
         // warmest = red, coldest = blue (dimmed if the hour is tomorrow's)
         var col = (h == _fcMax) ? 0xFF5A4A : 0x4DA6FF;
@@ -684,8 +684,8 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         }
 
         // short line from the temperature band, across the ring, to the number
-        var l1 = pointAt(cx, cy, R + 14, deg);
-        var l2 = pointAt(cx, cy, R - 8, deg);
+        var l1 = pointAt(cx, cy, R + 16, deg);
+        var l2 = pointAt(cx, cy, R - 6, deg);
         dc.setPenWidth(4);
         dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
         dc.drawLine(l1[0], l1[1], l2[0], l2[1]);
@@ -729,7 +729,7 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         var w  = dc.getWidth();
         var cx = w / 2;
         var cy = dc.getHeight() / 2;
-        var R  = cx - 24;   // radius of the day/night ring
+        var R  = cx - 26;   // radius of the day/night ring
 
         dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK);
         dc.clear();
@@ -737,7 +737,7 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         updateSun();
 
         // Ring, painted from the outside in: night base, then nautical, civil and day arcs on top.
-        dc.setPenWidth(_lowPower ? 2 : 14);
+        dc.setPenWidth(_lowPower ? 2 : 10);
         dc.setColor(COL_NIGHT, Graphics.COLOR_TRANSPARENT);
         dc.drawCircle(cx, cy, R);
         if (_dawn2H != null && _dusk2H != null) {
@@ -772,7 +772,7 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         var labels = (_style == Styles.PLAIN) ? [] : [ 0, 3, 6, 9, 12, 15, 18, 21 ];
         for (var j = 0; j < labels.size(); j++) {
             dc.setColor(coveredByTemp(labels[j]) ? 0x404040 : COL_TICK, Graphics.COLOR_TRANSPARENT);
-            var lp = pointAt(cx, cy, R - 30, clockDeg(labels[j]));
+            var lp = pointAt(cx, cy, R - 28, clockDeg(labels[j]));
             dc.drawText(lp[0], lp[1], Graphics.FONT_XTINY, labels[j].toString(),
                         Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
         }
