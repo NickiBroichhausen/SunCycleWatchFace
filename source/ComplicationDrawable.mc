@@ -187,9 +187,9 @@ class ComplicationDrawable extends WatchUi.Drawable {
         var dg = ((base >> 8) & 0xFF) - 0x40;
         var db = (base & 0xFF) - 0x40;
         if (dr * dr + dg * dg + db * db < 110 * 110) {
-            return 0x4DA6FF;   // blue
+            return 0x8c9fff;   // light blue
         }
-        return 0xFF4040;       // red
+        return 0xff9f8c;       // light red
     }
 
     // Week bar: M T W T F S S on an arc around the dial centre, concentric with the rings.
