@@ -22,14 +22,15 @@ class ComplicationDrawable extends WatchUi.Drawable {
     private var _value as String = "";
     private var _number as Number? = null;   // battery percent, or the weather condition
     private var _iconCache as Dictionary = {};
-    private const WEEK_FONT_PX  = 24;      // letter size of the week bar
+    private const WEEK_FONT_PX  = 22;      // letter size of the week bar
     private const WEEK_SPACING_PX = 20;    // distance between two days along the arc
-    private const WEEK_PILL_R   = 10;      // radius of today's circle
+    private const WEEK_PILL_R   = 12;      // radius of today's circle
     private var _showHint as Boolean = false;   // editor only: show "+" on an empty slot
     private var _dialX as Number = 208;
     private var _dialY as Number = 208;
     private var _weekFont = null;
     private var _weekFontReady as Boolean = false;
+    private var _weekFontToday = null;
 
     // options: :identifier, :centerX, :centerY, :color, :dialX, :dialY (dial centre), optional :boxW, :boxH
     function initialize(options as Dictionary) {
@@ -180,14 +181,23 @@ class ComplicationDrawable extends WatchUi.Drawable {
         return (dow + 5) % 7;   // day_of_week: Sunday = 1 ... Saturday = 7
     }
 
+    // Weekend colour: red, unless the data colour is itself reddish (then it would not stand out)
+    private function weekendColor(base as Number) as Number {
+        var dr = ((base >> 16) & 0xFF) - 0xFF;
+        var dg = ((base >> 8) & 0xFF) - 0x40;
+        var db = (base & 0xFF) - 0x40;
+        if (dr * dr + dg * dg + db * db < 110 * 110) {
+            return 0x4DA6FF;   // blue
+        }
+        return 0xFF4040;       // red
+    }
+
     // Week bar: M T W T F S S on an arc around the dial centre, concentric with the rings.
     // Works in every slot: above the dial centre the letters curve like a frown, below it like a smile.
     // Today = filled circle in the data colour with a black letter; other days dimmed.
     private function drawWeekBar(dc as Dc) as Void {
         var today = weekdayIndex();
         var letters = [ "M", "T", "W", "T", "F", "S", "S" ];
-        var base = _color as Number;
-        var dim = (base >> 1) & 0x7F7F7F;   // half-bright version of the data colour
 
         if (!_weekFontReady) {
             _weekFontReady = true;
@@ -195,6 +205,9 @@ class ComplicationDrawable extends WatchUi.Drawable {
                 _weekFont = Graphics.getVectorFont({
                     :face => [ "RobotoCondensedBold", "RobotoBold", "BionicBold", "RobotoRegular" ],
                     :size => WEEK_FONT_PX });
+                _weekFontToday = Graphics.getVectorFont({
+                    :face => [ "RobotoCondensedBold", "RobotoBold", "BionicBold", "RobotoRegular" ],
+                    :size => Math.round(WEEK_FONT_PX * 1.4).toNumber() });
             }
         }
         var font = (_weekFont != null) ? _weekFont : Graphics.FONT_XTINY;
@@ -208,21 +221,27 @@ class ComplicationDrawable extends WatchUi.Drawable {
         for (var i = 0; i < 7; i++) {
             // degrees clockwise from the top; Monday is always on the left
             var deg = above ? ((i - 3) * step) : (180.0 + (3 - i) * step);
+            deg = Math.round(deg).toNumber();
             var rad = deg * Math.PI / 180.0;
             var lx = _dialX + r * Math.sin(rad);
             var ly = _dialY - r * Math.cos(rad);
             var isToday = (i == today);
-            if (isToday) {
-                dc.setColor(base, Graphics.COLOR_TRANSPARENT);
-                dc.fillCircle(lx, ly, WEEK_PILL_R);
-            }
-            dc.setColor(isToday ? Graphics.COLOR_BLACK : dim, Graphics.COLOR_TRANSPARENT);
+            var isWeekend  = (i >= 5);   // Saturday, Sunday
+            var base = isWeekend ? weekendColor(_color) : _color;
+            var dim   = (base >> 1) & 0x7F7F7F;   // half-bright, for days that aren't today
+            // if (isToday) {
+            //     dc.setColor(base, Graphics.COLOR_TRANSPARENT);
+            //     dc.fillCircle(lx, ly, WEEK_PILL_R);
+            // }
+            // dc.setColor(isToday ? Graphics.COLOR_BLACK : dim, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(isToday ? base : dim, Graphics.COLOR_TRANSPARENT);
             if (dc has :drawRadialText) {
                 // Capitals are about as tall as ascent minus descent; the letter's middle is half of that
                 // away from its baseline.
-                var _weekHalfCap = (Graphics.getFontAscent(font) - Graphics.getFontDescent(font)) / 2.0;
-                dc.drawRadialText(_dialX, _dialY, font, letters[i], Graphics.TEXT_JUSTIFY_CENTER,
-                                  90 - deg, above ? (r - _weekHalfCap) : (r + _weekHalfCap),
+                var dayFont = (isToday && _weekFontToday != null) ? _weekFontToday : font;
+                var half = (Graphics.getFontAscent(dayFont) - Graphics.getFontDescent(dayFont)) / 2.0;
+                dc.drawRadialText(_dialX, _dialY, dayFont, letters[i], Graphics.TEXT_JUSTIFY_CENTER,
+                                  90 - deg, above ? (r - half) : (r + half),
                                   above ? Graphics.RADIAL_TEXT_DIRECTION_CLOCKWISE
                                         : Graphics.RADIAL_TEXT_DIRECTION_COUNTER_CLOCKWISE);
             } else {

@@ -77,7 +77,7 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         // Four slots, mirrored around the time. Per slot: id, default type, centre offset, box size.
         var locations = [ ComplicationLocation.TOP1, ComplicationLocation.TOP2,
                           ComplicationLocation.BOTTOM1, ComplicationLocation.BOTTOM2 ];
-        var offsetsY  = [ -110, -64, 64, 110 ];
+        var offsetsY  = [ -110, -68, 68, 110 ];
         var boxW      = [ 170, 150, 150, 170 ];
         var boxH      = [ 36, 64, 64, 36 ];
 
