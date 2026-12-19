@@ -11,6 +11,7 @@ import Toybox.Time;
 import Toybox.Time.Gregorian;
 import Toybox.Weather;
 import Toybox.WatchUi;
+import Toybox.Application.Storage;
 
 // 24-hour dial: noon at the top, midnight at the bottom, hours run clockwise.
 // Ring from dark to bright: night -> nautical twilight -> civil twilight -> day.
@@ -47,8 +48,9 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
     private var _fcMin = -1;             // hour with the lowest forecast temperature
     private var _fcMax = -1;             // hour with the highest forecast temperature
     private var _fcKey  = -1;             // day, hour and minute of the last refresh
+    private const FC_KEY = "fc";
 
-    private const KEEP_PAST_HOURS = 3;        // how many past hours stay on the band
+    private const KEEP_PAST_HOURS = 6;        // how many past hours stay on the band
     private var _fcTime = new [24];           // epoch seconds of the hour each slot belongs to
 
     // --- native watch face editor state ---
@@ -67,6 +69,7 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
     function initialize(editMode as Boolean) {
         WatchFace.initialize();
         _editMode = editMode;
+        loadForecast();
     }
 
     // Create the complication drawables and read the saved editor settings.
@@ -481,6 +484,34 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         dc.drawLine(a[0], a[1], b[0], b[1]);
     }
 
+    // Restore the forecast cache after the face was restarted.
+    private function loadForecast() as Void {
+        try {
+            var s = Storage.getValue(FC_KEY);
+            if (s instanceof Dictionary) {
+                var t = s["t"];
+                var r = s["r"];
+                var e = s["e"];
+                if (t instanceof Array && r instanceof Array && e instanceof Array
+                        && t.size() == 24 && r.size() == 24 && e.size() == 24) {
+                    _fcTemp = t;
+                    _fcRain = r;
+                    _fcTime = e;
+                }
+            }
+        } catch (ex) {
+            System.println("forecast load failed: " + ex.getErrorMessage());
+        }
+    }
+
+    private function saveForecast() as Void {
+        try {
+            Storage.setValue(FC_KEY, { "t" => _fcTemp, "r" => _fcRain, "e" => _fcTime });
+        } catch (ex) {
+            System.println("forecast save failed: " + ex.getErrorMessage());
+        }
+    }
+
     // Reads the hourly forecast (at most once per minute). Old hours are kept for KEEP_PAST_HOURS,
     // so the band also shows the last few hours behind the "now" bar.
     private function updateForecast() as Void {
@@ -488,6 +519,7 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
         var nowSec = now.value();
         var today = Gregorian.info(now, Time.FORMAT_SHORT);
         var key = (today.day * 100 + today.hour) * 100 + today.min;
+        var changed = false;
         if (key == _fcKey) {
             return;
         }
@@ -499,6 +531,7 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
             if (_fcTemp[h] != null && _fcTime[h] < oldest) {
                 _fcTemp[h] = null;
                 _fcRain[h] = 0;
+                changed = true;
             }
         }
 
@@ -514,9 +547,17 @@ class SunCycleWatchFaceView extends WatchUi.WatchFace {
                 }
                 var h = Gregorian.info(t, Time.FORMAT_SHORT).hour;   // local hour of day
                 var pc = f.precipitationChance;
-                _fcTemp[h] = temp.toFloat();
-                _fcRain[h] = (pc == null) ? 0 : pc;
+                var newTemp = temp.toFloat();
+                var newRain = (pc == null) ? 0 : pc;
+                if (_fcTemp[h] != newTemp || _fcRain[h] != newRain || _fcTime[h] != t.value()) {
+                    changed = true;
+                }
+                _fcTemp[h] = newTemp;
+                _fcRain[h] = newRain;
                 _fcTime[h] = t.value();
+            }
+            if (changed) {
+                saveForecast();
             }
         }
 
